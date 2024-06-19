@@ -9,7 +9,7 @@ import pandas as pd
 from tqdm import tqdm
 
 # Load the data
-file_path = '/workspaces/force-prediction/data.csv'
+file_path = 'data.csv'
 data = pd.read_csv(file_path)
 
 # Separate features and targets
