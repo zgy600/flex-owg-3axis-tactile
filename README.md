@@ -1,4 +1,4 @@
-Force Prediction via Deep Learning
+# Elastic Force Predictor via Deep Learning
 
 ## Installation
 ```
