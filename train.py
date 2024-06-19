@@ -1,0 +1,229 @@
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from torch.utils.data import DataLoader, TensorDataset, random_split
+from sklearn.model_selection import KFold
+from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
+import numpy as np
+import pandas as pd
+from tqdm import tqdm
+
+# Load the data
+file_path = '/workspaces/force-prediction/data.csv'
+data = pd.read_csv(file_path)
+
+# Separate features and targets
+X = data[['elongation', 'bending_curvature', 'O1', 'O2', 'O3', 'O4']].values
+y = data[['fx', 'fy', 'fz']].values
+
+# Convert to PyTorch tensors
+X = torch.tensor(X, dtype=torch.float32)
+y = torch.tensor(y, dtype=torch.float32)
+
+# Split data into training and test sets (80/20 split)
+dataset = TensorDataset(X, y)
+train_size = int(0.8 * len(dataset))
+test_size = len(dataset) - train_size
+train_dataset, test_dataset = random_split(dataset, [train_size, test_size])
+
+# Define simple neural network model
+class SimpleNN(nn.Module):
+    def __init__(self):
+        super(SimpleNN, self).__init__()
+        self.fc1 = nn.Linear(6, 128)
+        self.fc2 = nn.Linear(128, 64)
+        self.fc3 = nn.Linear(64, 3)
+    
+    def forward(self, x):
+        x = torch.relu(self.fc1(x))
+        x = torch.relu(self.fc2(x))
+        x = self.fc3(x)
+        return x
+
+# Define a convolutional neural network model
+class CNN(nn.Module):
+    def __init__(self):
+        super(CNN, self).__init__()
+        self.conv1 = nn.Conv1d(in_channels=1, out_channels=16, kernel_size=3, padding=1)
+        self.conv2 = nn.Conv1d(in_channels=16, out_channels=32, kernel_size=3, padding=1)
+        self.fc1 = nn.Linear(32*6, 64)
+        self.fc2 = nn.Linear(64, 3)
+    
+    def forward(self, x):
+        x = x.unsqueeze(1)  # Add channel dimension
+        x = torch.relu(self.conv1(x))
+        x = torch.relu(self.conv2(x))
+        x = x.view(x.size(0), -1)  # Flatten
+        x = torch.relu(self.fc1(x))
+        x = self.fc2(x)
+        return x
+
+# Define an LSTM model
+class LSTM(nn.Module):
+    def __init__(self):
+        super(LSTM, self).__init__()
+        self.lstm = nn.LSTM(input_size=6, hidden_size=64, num_layers=1, batch_first=True)
+        self.fc1 = nn.Linear(64, 32)
+        self.fc2 = nn.Linear(32, 3)
+    
+    def forward(self, x):
+        x, _ = self.lstm(x.unsqueeze(1))
+        x = torch.relu(self.fc1(x[:, -1, :]))
+        x = self.fc2(x)
+        return x
+
+# Define a transformer model
+class TransformerModel(nn.Module):
+    def __init__(self):
+        super(TransformerModel, self).__init__()
+        self.embedding = nn.Linear(6, 64)
+        self.transformer = nn.Transformer(d_model=64, nhead=4, num_encoder_layers=2)
+        self.fc1 = nn.Linear(64, 32)
+        self.fc2 = nn.Linear(32, 3)
+    
+    def forward(self, x):
+        x = self.embedding(x).unsqueeze(1)
+        x = self.transformer(x, x)
+        x = torch.relu(self.fc1(x[:, 0, :]))
+        x = self.fc2(x)
+        return x
+
+# Define a function to train and evaluate a model
+def train_and_evaluate(model, train_loader, val_loader, criterion, optimizer, epochs=50):
+    model.train()
+    for epoch in range(epochs):
+        train_loss = 0.0
+        for X_batch, y_batch in tqdm(train_loader, desc=f"Training Epoch {epoch+1}/{epochs}"):
+            optimizer.zero_grad()
+            outputs = model(X_batch)
+            loss = criterion(outputs, y_batch)
+            loss.backward()
+            optimizer.step()
+            train_loss += loss.item()
+        
+        val_loss = 0.0
+        model.eval()
+        with torch.no_grad():
+            for X_batch, y_batch in val_loader:
+                outputs = model(X_batch)
+                loss = criterion(outputs, y_batch)
+                val_loss += loss.item()
+        
+        train_loss /= len(train_loader)
+        val_loss /= len(val_loader)
+        print(f"Epoch {epoch+1}/{epochs} - Training Loss: {train_loss:.4f}, Validation Loss: {val_loss:.4f}")
+    return model
+
+# Perform 5-fold cross-validation for each model
+kf = KFold(n_splits=5)
+models_dict = {
+    'SimpleNN': SimpleNN,
+    'CNN': CNN,
+    'LSTM': LSTM,
+    'Transformer': TransformerModel
+}
+
+results = {}
+
+for model_name, model_class in models_dict.items():
+    models = []
+    fold_metrics = {'MSE': [], 'MAE': [], 'R2': []}
+    print(f"Training model: {model_name}")
+    for train_idx, val_idx in kf.split(train_dataset):
+        train_subsampler = torch.utils.data.SubsetRandomSampler(train_idx)
+        val_subsampler = torch.utils.data.SubsetRandomSampler(val_idx)
+        
+        train_loader = DataLoader(train_dataset, batch_size=32, sampler=train_subsampler)
+        val_loader = DataLoader(train_dataset, batch_size=32, sampler=val_subsampler)
+        
+        model = model_class()
+        criterion = nn.MSELoss()
+        optimizer = optim.Adam(model.parameters(), lr=0.001)
+        
+        model = train_and_evaluate(model, train_loader, val_loader, criterion, optimizer)
+        models.append(model)
+        
+        val_predictions = []
+        y_val = []
+        model.eval()
+        with torch.no_grad():
+            for X_batch, y_batch in val_loader:
+                outputs = model(X_batch)
+                val_predictions.append(outputs)
+                y_val.append(y_batch)
+        
+        val_predictions = torch.cat(val_predictions)
+        y_val = torch.cat(y_val)
+        
+        fold_metrics['MSE'].append(mean_squared_error(y_val.numpy(), val_predictions.numpy()))
+        fold_metrics['MAE'].append(mean_absolute_error(y_val.numpy(), val_predictions.numpy()))
+        fold_metrics['R2'].append(r2_score(y_val.numpy(), val_predictions.numpy()))
+    
+    # Ensemble the models and evaluate on the test set
+    test_loader = DataLoader(test_dataset, batch_size=32, shuffle=False)
+    predictions = []
+    with torch.no_grad():
+        for X_batch, _ in test_loader:
+            ensemble_preds = torch.zeros(X_batch.size(0), 3)
+            for model in models:
+                ensemble_preds += model(X_batch)
+            ensemble_preds /= len(models)
+            predictions.append(ensemble_preds)
+    predictions = torch.cat(predictions)
+
+    # Calculate metrics for the ensemble
+    y_test = torch.cat([y for _, y in test_loader])
+    mse = mean_squared_error(y_test.numpy(), predictions.numpy())
+    mae = mean_absolute_error(y_test.numpy(), predictions.numpy())
+    r2 = r2_score(y_test.numpy(), predictions.numpy())
+
+    # Save results
+    results[model_name] = {
+        'models': models,
+        'ensemble_predictions': predictions,
+        'metrics': {
+            'folds': fold_metrics,
+            'ensemble': {
+                'MSE': mse,
+                'MAE': mae,
+                'R2': r2
+            }
+        },
+        'parameters': sum(p.numel() for p in model.parameters())
+    }
+
+# Print results
+for model_name, result in results.items():
+    print(f"Model {model_name}:")
+    for i, model in enumerate(result['models']):
+        print(f"  Model (fold{i+1}):")
+        print(f"    MSE: {result['metrics']['folds']['MSE'][i]}")
+        print(f"    MAE: {result['metrics']['folds']['MAE'][i]}")
+        print(f"    R2: {result['metrics']['folds']['R2'][i]}")
+    print("  Model (ensembles):")
+    print(f"    Parameters: {result['parameters']}")
+    print(f"    MSE: {result['metrics']['ensemble']['MSE']}")
+    print(f"    MAE: {result['metrics']['ensemble']['MAE']}")
+    print(f"    R2: {result['metrics']['ensemble']['R2']}")
+
+# Model comparison and selection of the best model
+best_model_name = None
+best_r2 = -float('inf')
+for model_name, result in results.items():
+    ensemble_r2 = result['metrics']['ensemble']['R2']
+    if ensemble_r2 > best_r2:
+        best_r2 = ensemble_r2
+        best_model_name = model_name
+
+print("\nModel Comparison:")
+for model_name, result in results.items():
+    print(f"Model {model_name}:")
+    print(f"  MSE: {result['metrics']['ensemble']['MSE']}")
+    print(f"  MAE: {result['metrics']['ensemble']['MAE']}")
+    print(f"  R2: {result['metrics']['ensemble']['R2']}")
+
+print(f"\nBest Model: {best_model_name}")
+print(f"  Parameters: {results[best_model_name]['parameters']}")
+print(f"  MSE: {results[best_model_name]['metrics']['ensemble']['MSE']}")
+print(f"  MAE: {results[best_model_name]['metrics']['ensemble']['MAE']}")
+print(f"  R2: {results[best_model_name]['metrics']['ensemble']['R2']}")
