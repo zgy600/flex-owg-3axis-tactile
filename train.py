@@ -9,7 +9,7 @@ import pandas as pd
 from tqdm import tqdm
 
 # Load the data
-file_path = '/workspaces/force-prediction/data.csv'
+file_path = 'data.csv'
 data = pd.read_csv(file_path)
 
 # Separate features and targets
@@ -128,6 +128,10 @@ results = {}
 for model_name, model_class in models_dict.items():
     models = []
     fold_metrics = {'MSE': [], 'MAE': [], 'R2': []}
+    fold_metrics_fx = {'MSE': [], 'MAE': [], 'R2': []}
+    fold_metrics_fy = {'MSE': [], 'MAE': [], 'R2': []}
+    fold_metrics_fz = {'MSE': [], 'MAE': [], 'R2': []}
+    
     print(f"Training model: {model_name}")
     for train_idx, val_idx in kf.split(train_dataset):
         train_subsampler = torch.utils.data.SubsetRandomSampler(train_idx)
@@ -158,6 +162,12 @@ for model_name, model_class in models_dict.items():
         fold_metrics['MSE'].append(mean_squared_error(y_val.numpy(), val_predictions.numpy()))
         fold_metrics['MAE'].append(mean_absolute_error(y_val.numpy(), val_predictions.numpy()))
         fold_metrics['R2'].append(r2_score(y_val.numpy(), val_predictions.numpy()))
+        
+        # Separate metrics for fx, fy, fz
+        for i, label in enumerate(['fx', 'fy', 'fz']):
+            fold_metrics_fx['MSE'].append(mean_squared_error(y_val[:, i].numpy(), val_predictions[:, i].numpy()))
+            fold_metrics_fx['MAE'].append(mean_absolute_error(y_val[:, i].numpy(), val_predictions[:, i].numpy()))
+            fold_metrics_fx['R2'].append(r2_score(y_val[:, i].numpy(), val_predictions[:, i].numpy()))
     
     # Ensemble the models and evaluate on the test set
     test_loader = DataLoader(test_dataset, batch_size=32, shuffle=False)
@@ -177,6 +187,19 @@ for model_name, model_class in models_dict.items():
     mae = mean_absolute_error(y_test.numpy(), predictions.numpy())
     r2 = r2_score(y_test.numpy(), predictions.numpy())
 
+    # Separate metrics for fx, fy, fz in the ensemble
+    mse_fx = mean_squared_error(y_test[:, 0].numpy(), predictions[:, 0].numpy())
+    mae_fx = mean_absolute_error(y_test[:, 0].numpy(), predictions[:, 0].numpy())
+    r2_fx = r2_score(y_test[:, 0].numpy(), predictions[:, 0].numpy())
+
+    mse_fy = mean_squared_error(y_test[:, 1].numpy(), predictions[:, 1].numpy())
+    mae_fy = mean_absolute_error(y_test[:, 1].numpy(), predictions[:, 1].numpy())
+    r2_fy = r2_score(y_test[:, 1].numpy(), predictions[:, 1].numpy())
+
+    mse_fz = mean_squared_error(y_test[:, 2].numpy(), predictions[:, 2].numpy())
+    mae_fz = mean_absolute_error(y_test[:, 2].numpy(), predictions[:, 2].numpy())
+    r2_fz = r2_score(y_test[:, 2].numpy(), predictions[:, 2].numpy())
+
     # Save results
     results[model_name] = {
         'models': models,
@@ -187,10 +210,25 @@ for model_name, model_class in models_dict.items():
                 'MSE': mse,
                 'MAE': mae,
                 'R2': r2
+            },
+            'fx': {
+                'MSE': mse_fx,
+                'MAE': mae_fx,
+                'R2': r2_fx
+            },
+            'fy': {
+                'MSE': mse_fy,
+                'MAE': mae_fy,
+                'R2': r2_fy
+            },
+            'fz': {
+                'MSE': mse_fz,
+                'MAE': mae_fz,
+                'R2': r2_fz
             }
-        },
-        'parameters': sum(p.numel() for p in model.parameters())
-    }
+            },
+            'parameters': sum(p.numel() for p in model.parameters())
+        }
 
 # Print results
 for model_name, result in results.items():
@@ -205,6 +243,9 @@ for model_name, result in results.items():
     print(f"    MSE: {result['metrics']['ensemble']['MSE']}")
     print(f"    MAE: {result['metrics']['ensemble']['MAE']}")
     print(f"    R2: {result['metrics']['ensemble']['R2']}")
+    print(f"    fx - MSE: {result['metrics']['fx']['MSE']}, MAE: {result['metrics']['fx']['MAE']}, R2: {result['metrics']['fx']['R2']}")
+    print(f"    fy - MSE: {result['metrics']['fy']['MSE']}, MAE: {result['metrics']['fy']['MAE']}, R2: {result['metrics']['fy']['R2']}")
+    print(f"    fz - MSE: {result['metrics']['fz']['MSE']}, MAE: {result['metrics']['fz']['MAE']}, R2: {result['metrics']['fz']['R2']}")
 
 # Model comparison and selection of the best model
 best_model_name = None
@@ -221,9 +262,15 @@ for model_name, result in results.items():
     print(f"  MSE: {result['metrics']['ensemble']['MSE']}")
     print(f"  MAE: {result['metrics']['ensemble']['MAE']}")
     print(f"  R2: {result['metrics']['ensemble']['R2']}")
+    print(f"  fx - MSE: {result['metrics']['fx']['MSE']}, MAE: {result['metrics']['fx']['MAE']}, R2: {result['metrics']['fx']['R2']}")
+    print(f"  fy - MSE: {result['metrics']['fy']['MSE']}, MAE: {result['metrics']['fy']['MAE']}, R2: {result['metrics']['fy']['R2']}")
+    print(f"  fz - MSE: {result['metrics']['fz']['MSE']}, MAE: {result['metrics']['fz']['MAE']}, R2: {result['metrics']['fz']['R2']}")
 
 print(f"\nBest Model: {best_model_name}")
 print(f"  Parameters: {results[best_model_name]['parameters']}")
 print(f"  MSE: {results[best_model_name]['metrics']['ensemble']['MSE']}")
 print(f"  MAE: {results[best_model_name]['metrics']['ensemble']['MAE']}")
 print(f"  R2: {results[best_model_name]['metrics']['ensemble']['R2']}")
+print(f"  fx - MSE: {results[best_model_name]['metrics']['fx']['MSE']}, MAE: {results[best_model_name]['metrics']['fx']['MAE']}, R2: {results[best_model_name]['metrics']['fx']['R2']}")
+print(f"  fy - MSE: {results[best_model_name]['metrics']['fy']['MSE']}, MAE: {results[best_model_name]['metrics']['fy']['MAE']}, R2: {results[best_model_name]['metrics']['fy']['R2']}")
+print(f"  fz - MSE: {results[best_model_name]['metrics']['fz']['MSE']}, MAE: {results[best_model_name]['metrics']['fz']['MAE']}, R2: {results[best_model_name]['metrics']['fz']['R2']}")
