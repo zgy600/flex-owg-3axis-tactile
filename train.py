@@ -7,6 +7,9 @@ from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
 import numpy as np
 import pandas as pd
 from tqdm import tqdm
+import os
+import matplotlib.pyplot as plt
+from mpl_toolkits.mplot3d import Axes3D
 
 # Load the data
 file_path = 'data.csv'
@@ -88,18 +91,23 @@ class TransformerModel(nn.Module):
         x = self.fc2(x)
         return x
 
-# Define a function to train and evaluate a model
-def train_and_evaluate(model, train_loader, val_loader, criterion, optimizer, epochs=50):
+def train_and_evaluate(model, train_loader, val_loader, criterion, optimizer, epochs=200, patience=15):
     model.train()
+    best_val_loss = float('inf')
+    epochs_no_improve = 0
+
     for epoch in range(epochs):
         train_loss = 0.0
-        for X_batch, y_batch in tqdm(train_loader, desc=f"Training Epoch {epoch+1}/{epochs}"):
-            optimizer.zero_grad()
-            outputs = model(X_batch)
-            loss = criterion(outputs, y_batch)
-            loss.backward()
-            optimizer.step()
-            train_loss += loss.item()
+        model.train()
+        with tqdm(total=len(train_loader), desc=f"Training Epoch {epoch+1}/{epochs}", leave=False) as pbar:
+            for X_batch, y_batch in train_loader:
+                optimizer.zero_grad()
+                outputs = model(X_batch)
+                loss = criterion(outputs, y_batch)
+                loss.backward()
+                optimizer.step()
+                train_loss += loss.item()
+                pbar.update(1)
         
         val_loss = 0.0
         model.eval()
@@ -112,6 +120,19 @@ def train_and_evaluate(model, train_loader, val_loader, criterion, optimizer, ep
         train_loss /= len(train_loader)
         val_loss /= len(val_loader)
         print(f"Epoch {epoch+1}/{epochs} - Training Loss: {train_loss:.4f}, Validation Loss: {val_loss:.4f}")
+
+        # Early stopping
+        if val_loss < best_val_loss:
+            best_val_loss = val_loss
+            epochs_no_improve = 0
+            best_model_state = model.state_dict()
+        else:
+            epochs_no_improve += 1
+            if epochs_no_improve == patience:
+                print("Early stopping")
+                model.load_state_dict(best_model_state)
+                break
+                
     return model
 
 # Function to calculate magnitude and phase errors
@@ -132,10 +153,11 @@ models_dict = {
     'SimpleNN': SimpleNN,
     'CNN': CNN,
     'LSTM': LSTM,
-    'Transformer': TransformerModel
+    # 'Transformer': TransformerModel
 }
 
 results = {}
+predictions_dict = {'SimpleNN': [], 'CNN': [], 'LSTM': []}
 
 for model_name, model_class in models_dict.items():
     models = []
@@ -199,6 +221,10 @@ for model_name, model_class in models_dict.items():
             ensemble_preds /= len(models)
             predictions.append(ensemble_preds)
     predictions = torch.cat(predictions)
+    
+    # Store predictions for visualization
+    if model_name in predictions_dict:
+        predictions_dict[model_name] = predictions.numpy()
 
     # Calculate metrics for the ensemble
     y_test = torch.cat([y for _, y in test_loader])
@@ -210,6 +236,7 @@ for model_name, model_class in models_dict.items():
     mse_fx = mean_squared_error(y_test[:, 0].numpy(), predictions[:, 0].numpy())
     mae_fx = mean_absolute_error(y_test[:, 0].numpy(), predictions[:, 0].numpy())
     r2_fx = r2_score(y_test[:, 0].numpy(), predictions[:, 0].numpy())
+
     mse_fy = mean_squared_error(y_test[:, 1].numpy(), predictions[:, 1].numpy())
     mae_fy = mean_absolute_error(y_test[:, 1].numpy(), predictions[:, 1].numpy())
     r2_fy = r2_score(y_test[:, 1].numpy(), predictions[:, 1].numpy())
@@ -303,3 +330,80 @@ print(f"  Phase Error: {results[best_model_name]['metrics']['ensemble']['PhaseEr
 print(f"  fx - MSE: {results[best_model_name]['metrics']['fx']['MSE']}, MAE: {results[best_model_name]['metrics']['fx']['MAE']}, R2: {results[best_model_name]['metrics']['fx']['R2']}")
 print(f"  fy - MSE: {results[best_model_name]['metrics']['fy']['MSE']}, MAE: {results[best_model_name]['metrics']['fy']['MAE']}, R2: {results[best_model_name]['metrics']['fy']['R2']}")
 print(f"  fz - MSE: {results[best_model_name]['metrics']['fz']['MSE']}, MAE: {results[best_model_name]['metrics']['fz']['MAE']}, R2: {results[best_model_name]['metrics']['fz']['R2']}")
+
+# Function to visualize test results
+def visualize_test_results(y_true, y_pred_dict, save_path, idx):
+    os.makedirs(save_path, exist_ok=True)
+    colors = {
+        'Ground Truth': 'blue',
+        'SimpleNN': 'red',
+        'CNN': 'green',
+        'LSTM': 'orange'
+    }
+    
+    # Determine axis limits to include all points
+    all_fx = [y_true[0]] + [y_pred[0] for y_pred in y_pred_dict.values()]
+    all_fy = [y_true[1]] + [y_pred[1] for y_pred in y_pred_dict.values()]
+    all_fz = [y_true[2]] + [y_pred[2] for y_pred in y_pred_dict.values()]
+
+    fx_min, fx_max = min(all_fx) - 1, max(all_fx) + 1
+    fy_min, fy_max = min(all_fy) - 1, max(all_fy) + 1
+    fz_min, fz_max = min(all_fz) - 1, max(all_fz) + 1
+
+    # fx-fy plane
+    plt.figure()
+    plt.quiver(0, 0, y_true[0], y_true[1], angles='xy', scale_units='xy', scale=1, color=colors['Ground Truth'], label='Ground Truth')
+    for model_name, y_pred in y_pred_dict.items():
+        plt.quiver(0, 0, y_pred[0], y_pred[1], angles='xy', scale_units='xy', scale=1, color=colors[model_name], label=f'pred_{model_name}')
+    plt.xlim([fx_min, fx_max])
+    plt.ylim([fy_min, fy_max])
+    plt.xlabel('fx')
+    plt.ylabel('fy')
+    plt.axhline(0, color='grey', lw=0.5)
+    plt.axvline(0, color='grey', lw=0.5)
+    plt.title(f'Test Point {idx} - fx-fy Plane')
+    plt.legend()
+    plt.savefig(os.path.join(save_path, f'test_{idx}_fx_fy.png'))
+    plt.close()
+
+    # fz plane
+    plt.figure()
+    plt.quiver(0, 0, 0, y_true[2], angles='xy', scale_units='xy', scale=1, color=colors['Ground Truth'], label='Ground Truth')
+    for model_name, y_pred in y_pred_dict.items():
+        plt.quiver(0, 0, 0, y_pred[2], angles='xy', scale_units='xy', scale=1, color=colors[model_name], label=f'pred_{model_name}')
+    plt.xlim([-1, 1])
+    plt.ylim([fz_min, fz_max])
+    plt.xlabel('Index')
+    plt.ylabel('fz')
+    plt.axhline(0, color='grey', lw=0.5)
+    plt.axvline(0, color='grey', lw=0.5)
+    plt.title(f'Test Point {idx} - fz Plane')
+    plt.legend()
+    plt.savefig(os.path.join(save_path, f'test_{idx}_fz.png'))
+    plt.close()
+
+    # 3D plot for fx-fy-fz
+    fig = plt.figure()
+    ax = fig.add_subplot(111, projection='3d')
+    ax.quiver(0, 0, 0, y_true[0], y_true[1], y_true[2], color=colors['Ground Truth'], label='Ground Truth')
+    for model_name, y_pred in y_pred_dict.items():
+        ax.quiver(0, 0, 0, y_pred[0], y_pred[1], y_pred[2], color=colors[model_name], label=f'pred_{model_name}')
+    ax.set_xlim([fx_min, fx_max])
+    ax.set_ylim([fy_min, fy_max])
+    ax.set_zlim([fz_min, fz_max])
+    ax.set_xlabel('fx')
+    ax.set_ylabel('fy')
+    ax.set_zlabel('fz')
+    ax.set_title(f'Test Point {idx} - fx-fy-fz')
+    plt.legend()
+    plt.savefig(os.path.join(save_path, f'test_{idx}_fx_fy_fz.png'))
+    plt.close()
+
+# Generate and save visualizations
+save_path = 'test_vis'
+os.makedirs(save_path, exist_ok=True)
+
+for i in range(len(y_test)):
+    y_true = y_test[i].numpy()
+    y_pred_dict = {model_name: predictions_dict[model_name][i] for model_name in predictions_dict}
+    visualize_test_results(y_true, y_pred_dict, save_path, i)
