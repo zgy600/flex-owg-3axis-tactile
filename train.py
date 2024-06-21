@@ -114,6 +114,18 @@ def train_and_evaluate(model, train_loader, val_loader, criterion, optimizer, ep
         print(f"Epoch {epoch+1}/{epochs} - Training Loss: {train_loss:.4f}, Validation Loss: {val_loss:.4f}")
     return model
 
+# Function to calculate magnitude and phase errors
+def magnitude_phase_errors(y_true, y_pred):
+    mag_true = np.linalg.norm(y_true, axis=1)
+    mag_pred = np.linalg.norm(y_pred, axis=1)
+    phase_true = np.arctan2(y_true[:, 1], y_true[:, 0])
+    phase_pred = np.arctan2(y_pred[:, 1], y_pred[:, 0])
+    
+    mag_error = np.mean(np.abs(mag_true - mag_pred))
+    phase_error = np.mean(np.abs(phase_true - phase_pred))
+    
+    return mag_error, phase_error
+
 # Perform 5-fold cross-validation for each model
 kf = KFold(n_splits=5)
 models_dict = {
@@ -131,6 +143,8 @@ for model_name, model_class in models_dict.items():
     fold_metrics_fx = {'MSE': [], 'MAE': [], 'R2': []}
     fold_metrics_fy = {'MSE': [], 'MAE': [], 'R2': []}
     fold_metrics_fz = {'MSE': [], 'MAE': [], 'R2': []}
+    fold_mag_error = []
+    fold_phase_error = []
     
     print(f"Training model: {model_name}")
     for train_idx, val_idx in kf.split(train_dataset):
@@ -168,6 +182,11 @@ for model_name, model_class in models_dict.items():
             fold_metrics_fx['MSE'].append(mean_squared_error(y_val[:, i].numpy(), val_predictions[:, i].numpy()))
             fold_metrics_fx['MAE'].append(mean_absolute_error(y_val[:, i].numpy(), val_predictions[:, i].numpy()))
             fold_metrics_fx['R2'].append(r2_score(y_val[:, i].numpy(), val_predictions[:, i].numpy()))
+        
+        # Magnitude and phase errors
+        mag_error, phase_error = magnitude_phase_errors(y_val.numpy(), val_predictions.numpy())
+        fold_mag_error.append(mag_error)
+        fold_phase_error.append(phase_error)
     
     # Ensemble the models and evaluate on the test set
     test_loader = DataLoader(test_dataset, batch_size=32, shuffle=False)
@@ -191,7 +210,6 @@ for model_name, model_class in models_dict.items():
     mse_fx = mean_squared_error(y_test[:, 0].numpy(), predictions[:, 0].numpy())
     mae_fx = mean_absolute_error(y_test[:, 0].numpy(), predictions[:, 0].numpy())
     r2_fx = r2_score(y_test[:, 0].numpy(), predictions[:, 0].numpy())
-
     mse_fy = mean_squared_error(y_test[:, 1].numpy(), predictions[:, 1].numpy())
     mae_fy = mean_absolute_error(y_test[:, 1].numpy(), predictions[:, 1].numpy())
     r2_fy = r2_score(y_test[:, 1].numpy(), predictions[:, 1].numpy())
@@ -199,6 +217,9 @@ for model_name, model_class in models_dict.items():
     mse_fz = mean_squared_error(y_test[:, 2].numpy(), predictions[:, 2].numpy())
     mae_fz = mean_absolute_error(y_test[:, 2].numpy(), predictions[:, 2].numpy())
     r2_fz = r2_score(y_test[:, 2].numpy(), predictions[:, 2].numpy())
+
+    # Magnitude and phase errors for the ensemble
+    mag_error, phase_error = magnitude_phase_errors(y_test.numpy(), predictions.numpy())
 
     # Save results
     results[model_name] = {
@@ -209,7 +230,9 @@ for model_name, model_class in models_dict.items():
             'ensemble': {
                 'MSE': mse,
                 'MAE': mae,
-                'R2': r2
+                'R2': r2,
+                'MagError': mag_error,
+                'PhaseError': phase_error
             },
             'fx': {
                 'MSE': mse_fx,
@@ -226,9 +249,9 @@ for model_name, model_class in models_dict.items():
                 'MAE': mae_fz,
                 'R2': r2_fz
             }
-            },
-            'parameters': sum(p.numel() for p in model.parameters())
-        }
+        },
+        'parameters': sum(p.numel() for p in model.parameters())
+    }
 
 # Print results
 for model_name, result in results.items():
@@ -243,6 +266,8 @@ for model_name, result in results.items():
     print(f"    MSE: {result['metrics']['ensemble']['MSE']}")
     print(f"    MAE: {result['metrics']['ensemble']['MAE']}")
     print(f"    R2: {result['metrics']['ensemble']['R2']}")
+    print(f"    Magnitude Error: {result['metrics']['ensemble']['MagError']}")
+    print(f"    Phase Error: {result['metrics']['ensemble']['PhaseError']}")
     print(f"    fx - MSE: {result['metrics']['fx']['MSE']}, MAE: {result['metrics']['fx']['MAE']}, R2: {result['metrics']['fx']['R2']}")
     print(f"    fy - MSE: {result['metrics']['fy']['MSE']}, MAE: {result['metrics']['fy']['MAE']}, R2: {result['metrics']['fy']['R2']}")
     print(f"    fz - MSE: {result['metrics']['fz']['MSE']}, MAE: {result['metrics']['fz']['MAE']}, R2: {result['metrics']['fz']['R2']}")
@@ -262,6 +287,8 @@ for model_name, result in results.items():
     print(f"  MSE: {result['metrics']['ensemble']['MSE']}")
     print(f"  MAE: {result['metrics']['ensemble']['MAE']}")
     print(f"  R2: {result['metrics']['ensemble']['R2']}")
+    print(f"  Magnitude Error: {result['metrics']['ensemble']['MagError']}")
+    print(f"  Phase Error: {result['metrics']['ensemble']['PhaseError']}")
     print(f"  fx - MSE: {result['metrics']['fx']['MSE']}, MAE: {result['metrics']['fx']['MAE']}, R2: {result['metrics']['fx']['R2']}")
     print(f"  fy - MSE: {result['metrics']['fy']['MSE']}, MAE: {result['metrics']['fy']['MAE']}, R2: {result['metrics']['fy']['R2']}")
     print(f"  fz - MSE: {result['metrics']['fz']['MSE']}, MAE: {result['metrics']['fz']['MAE']}, R2: {result['metrics']['fz']['R2']}")
@@ -271,6 +298,8 @@ print(f"  Parameters: {results[best_model_name]['parameters']}")
 print(f"  MSE: {results[best_model_name]['metrics']['ensemble']['MSE']}")
 print(f"  MAE: {results[best_model_name]['metrics']['ensemble']['MAE']}")
 print(f"  R2: {results[best_model_name]['metrics']['ensemble']['R2']}")
+print(f"  Magnitude Error: {results[best_model_name]['metrics']['ensemble']['MagError']}")
+print(f"  Phase Error: {results[best_model_name]['metrics']['ensemble']['PhaseError']}")
 print(f"  fx - MSE: {results[best_model_name]['metrics']['fx']['MSE']}, MAE: {results[best_model_name]['metrics']['fx']['MAE']}, R2: {results[best_model_name]['metrics']['fx']['R2']}")
 print(f"  fy - MSE: {results[best_model_name]['metrics']['fy']['MSE']}, MAE: {results[best_model_name]['metrics']['fy']['MAE']}, R2: {results[best_model_name]['metrics']['fy']['R2']}")
 print(f"  fz - MSE: {results[best_model_name]['metrics']['fz']['MSE']}, MAE: {results[best_model_name]['metrics']['fz']['MAE']}, R2: {results[best_model_name]['metrics']['fz']['R2']}")
