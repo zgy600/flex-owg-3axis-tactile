@@ -4,6 +4,7 @@ import torch
 import torch.nn as nn
 import torch.optim as optim
 from torch.utils.data import DataLoader, TensorDataset, random_split
+from torch.utils.data import SubsetRandomSampler
 from sklearn.model_selection import KFold
 from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
 from sklearn.linear_model import LinearRegression, Ridge
@@ -13,6 +14,16 @@ from tqdm import tqdm
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
 from sklearn.preprocessing import StandardScaler
+import numpy as np
+import random
+
+# Set the random seed for reproducibility
+seed = 42
+torch.manual_seed(seed)
+np.random.seed(seed)
+random.seed(seed)
+torch.backends.cudnn.deterministic = True
+torch.backends.cudnn.benchmark = False
 
 # Load the data
 file_path = 'data.csv'
@@ -252,14 +263,14 @@ with open('saved_models/linear_regression.pkl', 'wb') as f:
 ridge_regression = Ridge()
 ridge_regression.fit(X_train_np, y_train_np)
 predictions_dict['RidgeRegression'] = ridge_regression.predict(X_test_np)
-with open('saved_models/ridge_regression.pkl', 'wb') as f:
+with open('saved_models/ridge_regression.pkl', 'wb') as f):
     pickle.dump(ridge_regression, f)
 
 # Random Forest Regressor
 random_forest = RandomForestRegressor(n_estimators=100)
 random_forest.fit(X_train_np, y_train_np)
 predictions_dict['RandomForest'] = random_forest.predict(X_test_np)
-with open('saved_models/random_forest.pkl', 'wb') as f:
+with open('saved_models/random_forest.pkl', 'wb') as f):
     pickle.dump(random_forest, f)
 
 # Perform 5-fold cross-validation for neural network models
@@ -272,8 +283,8 @@ for model_name, model_class in {'SimpleNN': SimpleNN, 'CNN': CNN, 'LSTM': LSTM}.
     fold_phase_error = []
     
     for train_idx, val_idx in kf.split(train_dataset):
-        train_subsampler = torch.utils.data.SubsetRandomSampler(train_idx)
-        val_subsampler = torch.utils.data.SubsetRandomSampler(val_idx)
+        train_subsampler = SubsetRandomSampler(train_idx)
+        val_subsampler = SubsetRandomSampler(val_idx)
         
         train_loader = DataLoader(train_dataset, batch_size=32, sampler=train_subsampler)
         val_loader = DataLoader(train_dataset, batch_size=32, sampler=val_subsampler)
