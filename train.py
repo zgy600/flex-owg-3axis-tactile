@@ -12,6 +12,7 @@ import pandas as pd
 from tqdm import tqdm
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d import Axes3D
+from sklearn.preprocessing import StandardScaler
 
 # Load the data
 file_path = 'data.csv'
@@ -20,6 +21,13 @@ data = pd.read_csv(file_path)
 # Separate features and targets
 X = data[['elongation', 'bending_curvature', 'O1', 'O2', 'O3', 'O4']].values
 y = data[['fx', 'fy', 'fz']].values
+
+# Normalize the features and targets
+scaler_X = StandardScaler()
+# scaler_y = StandardScaler()
+
+X = scaler_X.fit_transform(X)
+# y = scaler_y.fit_transform(y)
 
 # Convert to PyTorch tensors
 X = torch.tensor(X, dtype=torch.float32)
